@@ -1,4 +1,5 @@
 import { App } from "@slack/bolt";
+import type { PlanBlock } from "@slack/types";
 import { createHandler, VercelReceiver } from "@vercel/slack-bolt";
 import { waitUntil } from "durable-harness";
 import { agent } from "./agent";
@@ -11,7 +12,7 @@ if (!process.env.SLACK_BOT_TOKEN || !process.env.SLACK_APP_TOKEN) {
 const app = new App({
 	token: process.env.SLACK_BOT_TOKEN,
 	appToken: process.env.SLACK_APP_TOKEN,
-	socketMode: true,
+	receiver,
 	deferInitialization: true, // Required for serverless/Vercel environments
 });
 
@@ -46,16 +47,23 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 			const decoder = new TextDecoder();
 
 			try {
-				for await (const chunk of agentStream) {
-					if (!chunk) continue;
+				// for await (const chunk of agentStream) {
+				// 	if (!chunk) continue;
 
-					const text = decoder.decode(chunk, { stream: true });
-					await stream.append({ markdown_text: text });
-				}
+				// 	const text = decoder.decode(chunk, { stream: true });
+				// 	await stream.append({ markdown_text: text });
+				// }
 
-				const remaining = decoder.decode();
-				if (remaining) {
-					await stream.append({ markdown_text: remaining });
+				// const remaining = decoder.decode();
+				// if (remaining) {
+				// 	await stream.append({ markdown_text: remaining });
+				// }
+				for await (const item of turn) {
+					if (item.type === "text_delta" && item.delta) {
+						await stream.append({ markdown_text: item.delta });
+					} else {
+						stream.append({});
+					}
 				}
 			} catch (error) {
 				logger.error("Error while streaming response to Slack:", error);
@@ -74,10 +82,7 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 			});
 		}
 	};
-	await say({
-		text: `Received: ${event.text}`,
-		thread_ts: threadTs,
-	});
+
 	waitUntil(turnComplete());
 });
 
