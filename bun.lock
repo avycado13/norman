@@ -9,6 +9,7 @@
         "@vercel/slack-bolt": "^1.7.8",
         "durable-harness": "^0.0.2",
         "libfx": "^0.0.19",
+        "ulid": "^3.0.1",
       },
       "devDependencies": {
         "@types/bun": "latest",
