@@ -1,4 +1,4 @@
-import { slackHandler } from "./slack";
+import { slackHandler } from "./src/slack";
 
 Bun.serve({
 	routes: {
