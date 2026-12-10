@@ -1,0 +1,104 @@
+import { App } from "@slack/bolt";
+import { createHandler, VercelReceiver } from "@vercel/slack-bolt";
+import { waitUntil } from "durable-harness";
+import { agent } from "./agent";
+
+const receiver = new VercelReceiver();
+
+if (!process.env.SLACK_BOT_TOKEN || !process.env.SLACK_APP_TOKEN) {
+	throw new Error("Set SLACK_BOT_TOKEN and SLACK_APP_TOKEN in .env");
+}
+const app = new App({
+	token: process.env.SLACK_BOT_TOKEN,
+	appToken: process.env.SLACK_APP_TOKEN,
+	socketMode: true,
+	deferInitialization: true, // Required for serverless/Vercel environments
+});
+
+const threads = new Map<string, string>();
+
+app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
+	let sessionId: string;
+	const threadTs = event.thread_ts ?? event.ts;
+	const threadKey = `${event.channel}:${threadTs}`;
+
+	if (threads.has(threadKey)) {
+		sessionId = threads.get(threadKey) || "";
+	} else {
+		sessionId = await agent.newSessionId();
+		threads.set(threadKey, sessionId);
+	}
+	const turn = agent.session(sessionId).prompt(event.text);
+	client.agents.sessions.setStatus({
+		channel_id: event.channel,
+		thread_ts: threadTs,
+		status: "processing",
+	});
+
+	const turnComplete = async () => {
+		try {
+			while (!turn.readable) {
+				await new Promise((resolve) => setTimeout(resolve, 250));
+			}
+
+			const stream = sayStream({ buffer_size: 100, thread_ts: threadTs });
+			const agentStream = agent.session(sessionId).stream();
+			const decoder = new TextDecoder();
+
+			try {
+				for await (const chunk of agentStream) {
+					if (!chunk) continue;
+
+					const text = decoder.decode(chunk, { stream: true });
+					await stream.append({ markdown_text: text });
+				}
+
+				const remaining = decoder.decode();
+				if (remaining) {
+					await stream.append({ markdown_text: remaining });
+				}
+			} catch (error) {
+				logger.error("Error while streaming response to Slack:", error);
+
+				await stream.append({
+					markdown_text: "\n\n_Sorry, the response was interrupted._",
+				});
+			} finally {
+				await stream.stop();
+			}
+		} finally {
+			await client.agents.sessions.setStatus({
+				channel_id: event.channel,
+				thread_ts: threadTs,
+				status: "active",
+			});
+		}
+	};
+	await say({
+		text: `Received: ${event.text}`,
+		thread_ts: threadTs,
+	});
+	waitUntil(turnComplete());
+});
+
+app.event("agent_session_stopped", async ({ event, client }) => {
+	const { channel, thread_ts } = event;
+	const threadKey = `${channel}:${thread_ts}`;
+	let sessionId: string;
+
+	if (threads.has(threadKey)) {
+		sessionId = threads.get(threadKey) || "";
+	} else {
+		sessionId = await agent.newSessionId();
+		threads.set(threadKey, sessionId);
+	}
+
+	await agent.session(sessionId).cancel();
+	client.agents.sessions.setStatus({
+		channel_id: event.channel,
+		thread_ts,
+		status: "suspended",
+	});
+});
+
+export const slackHandler = createHandler(app, receiver);
