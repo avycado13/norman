@@ -43,8 +43,8 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 			}
 
 			const stream = sayStream({ buffer_size: 100, thread_ts: threadTs });
-			const agentStream = agent.session(sessionId).stream();
-			const decoder = new TextDecoder();
+			// const agentStream = agent.session(sessionId).stream();
+			// const decoder = new TextDecoder();
 
 			try {
 				// for await (const chunk of agentStream) {
