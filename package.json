@@ -4,7 +4,9 @@
 		"@vercel/sandbox": "^5.2.0",
 		"@vercel/slack-bolt": "^1.7.8",
 		"durable-harness": "^0.0.2",
-		"libfx": "^0.0.19"
+		"libfx": "^0.0.19",
+		"ulid": "^3.0.2",
+		"undici": "^8.14.1"
 	},
 	"name": "norman",
 	"module": "index.ts",
