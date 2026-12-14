@@ -1,5 +1,4 @@
 import { App } from "@slack/bolt";
-import type { PlanBlock } from "@slack/types";
 import { createHandler, VercelReceiver } from "@vercel/slack-bolt";
 import { waitUntil } from "durable-harness";
 import { agent } from "./agent";
@@ -18,7 +17,7 @@ const app = new App({
 
 const threads = new Map<string, string>();
 
-app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
+app.event("app_mention", async ({ event, client, logger }) => {
 	let sessionId: string;
 	const threadTs = event.thread_ts ?? event.ts;
 	const threadKey = `${event.channel}:${threadTs}`;
@@ -29,7 +28,16 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 		sessionId = await agent.newSessionId();
 		threads.set(threadKey, sessionId);
 	}
+	if (!threadTs) {
+		await client.reactions.add({
+			channel: event.channel,
+			timestamp: event.ts,
+			name: "eyes",
+		});
+	}
+
 	const turn = agent.session(sessionId).prompt(event.text);
+
 	client.agents.sessions.setStatus({
 		channel_id: event.channel,
 		thread_ts: threadTs,
@@ -42,7 +50,32 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 				await new Promise((resolve) => setTimeout(resolve, 250));
 			}
 
-			const stream = sayStream({ buffer_size: 100, thread_ts: threadTs });
+			const stream = client.chatStream({
+				channel: event.channel,
+				recipient_team_id: event.team,
+				recipient_user_id: event.user,
+				thread_ts: event.thread_ts ?? event.ts,
+			});
+			let reasoningBlockNum = 0;
+			let reasoningStartedAt: number | undefined;
+			const finishReasoning = async () => {
+				if (reasoningStartedAt === undefined) return;
+				const seconds = Math.max(
+					1,
+					Math.round((Date.now() - reasoningStartedAt) / 1000),
+				);
+				await stream.append({
+					chunks: [
+						{
+							type: "task_update",
+							id: `reasoning_${reasoningBlockNum}`,
+							title: `Thought for ${seconds} ${seconds === 1 ? "second" : "seconds"}`,
+							status: "complete",
+						},
+					],
+				});
+				reasoningStartedAt = undefined;
+			};
 			// const agentStream = agent.session(sessionId).stream();
 			// const decoder = new TextDecoder();
 
@@ -59,12 +92,29 @@ app.event("app_mention", async ({ sayStream, say, event, client, logger }) => {
 				// 	await stream.append({ markdown_text: remaining });
 				// }
 				for await (const item of turn) {
-					if (item.type === "text_delta" && item.delta) {
+					if (item.type === "reasoning_delta" && item.delta) {
+						if (reasoningStartedAt === undefined) {
+							reasoningBlockNum++;
+							reasoningStartedAt = Date.now();
+							await stream.append({
+								chunks: [
+									{
+										type: "task_update",
+										id: `reasoning_${reasoningBlockNum}`,
+										title: "Thinking…",
+										status: "in_progress",
+									},
+								],
+							});
+						}
+					} else if (item.type === "text_delta" && item.delta) {
+						await finishReasoning();
 						await stream.append({ markdown_text: item.delta });
-					} else {
-						stream.append({});
+					} else if (item.type === "tool_start") {
+						await finishReasoning();
 					}
 				}
+				await finishReasoning();
 			} catch (error) {
 				logger.error("Error while streaming response to Slack:", error);
 
