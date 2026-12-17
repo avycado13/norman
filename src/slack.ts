@@ -36,14 +36,22 @@ app.event("app_mention", async ({ event, client, logger }) => {
 		});
 	}
 
-	const turn = agent.session(sessionId).prompt(event.text);
+	const turn = agent
+		.session(sessionId, {
+			context: { channelId: event.channel, threadTs },
+		})
+		.prompt(event.text);
 
 	client.agents.sessions.setStatus({
 		channel_id: event.channel,
 		thread_ts: threadTs,
 		status: "processing",
 	});
-
+	await client.reactions.add({
+		channel: event.channel,
+		name: "eyes",
+		timestamp: threadTs,
+	});
 	const turnComplete = async () => {
 		try {
 			while (!turn.readable) {
@@ -140,6 +148,16 @@ app.event("app_mention", async ({ event, client, logger }) => {
 				thread_ts: threadTs,
 				status: "active",
 			});
+			await client.reactions.remove({
+				channel: event.channel,
+				name: "eyes",
+				timestamp: threadTs,
+			});
+			await client.reactions.add({
+				channel: event.channel,
+				name: "check",
+				timestamp: threadTs,
+			});
 		}
 	};
 
@@ -167,7 +185,11 @@ app.message(async ({ message, event, client, logger }) => {
 		if (!message.text) {
 			return;
 		}
-		const turn = agent.session(sessionId).prompt(message.text);
+		const turn = agent
+			.session(sessionId, {
+				context: { channelId: event.channel, threadTs },
+			})
+			.prompt(message.text);
 
 		await client.agents.sessions.setStatus({
 			channel_id: event.channel,

@@ -16,6 +16,22 @@ const searchTool: FxAgentHostTool = {
 				type: "string",
 				enum: ["auto", "lite", "deep", "deep-lite"],
 			},
+			maxAgeHours: {
+				description:
+					"Controls how fresh the content extracted from each result must be. Does not filter results by publication date. Omit to use cached content only.",
+				oneOf: [
+					{
+						type: "integer",
+						minimum: 0,
+						description:
+							"0 returns live content fetched within the last 60 seconds; a positive integer uses cached content if newer than this many hours, otherwise fetches fresh content.",
+					},
+					{
+						const: "-1",
+						description: "Only use cached content.",
+					},
+				],
+			},
 		},
 		required: ["query"],
 		additionalProperties: false,
@@ -24,7 +40,11 @@ const searchTool: FxAgentHostTool = {
 		const exa = new Exa();
 		const result = await exa.search(input.query, {
 			type: input.type,
-			contents: { highlights: true, text: { maxCharacters: 10000 } },
+			contents: {
+				highlights: true,
+				text: { maxCharacters: 10000 },
+				maxAgeHours: input.maxAgeHours || null,
+			},
 		});
 		return result.results;
 	},
@@ -37,6 +57,22 @@ const contentsTool: FxAgentHostTool = {
 		type: "object",
 		properties: {
 			url: { type: "string" },
+			maxAgeHours: {
+				description:
+					"Controls how fresh the content extracted from each result must be. Does not filter results by publication date. Omit to use cached content only.",
+				oneOf: [
+					{
+						type: "integer",
+						minimum: 0,
+						description:
+							"0 returns live content fetched within the last 60 seconds; a positive integer uses cached content if newer than this many hours, otherwise fetches fresh content.",
+					},
+					{
+						const: "-1",
+						description: "Only use cached content.",
+					},
+				],
+			},
 		},
 		required: ["url"],
 		additionalProperties: false,
@@ -46,13 +82,16 @@ const contentsTool: FxAgentHostTool = {
 		const result = await exa.getContents([input.url], {
 			highlights: true,
 			text: { maxCharacters: 10000 },
+			maxAgeHours: input.maxAgeHours || null,
 		});
 		return result.results;
 	},
 };
 
 export const agent = createFxAgent({
-	model: "zai/glm-5.3",
+	model: "zai/glm-5.3-flash",
 	tools: [...fxTools(sandbox()), searchTool, contentsTool],
 	hooks: agentRunsHooks(),
+	instructions:
+		"You are a concise, helpful assistatn named Norman who has access to code and sear tools.",
 });
