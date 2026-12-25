@@ -89,9 +89,9 @@ const contentsTool: FxAgentHostTool = {
 };
 
 export const agent = createFxAgent({
-	model: "zai/glm-5.3-flash",
+	model: "deepseek/deepseek-v4.1-flash",
 	tools: [...fxTools(sandbox()), searchTool, contentsTool],
 	hooks: agentRunsHooks(),
 	instructions:
-		"You are a concise, helpful assistatn named Norman who has access to code and sear tools.",
+		"You are a concise, helpful assistant named Norman who has access to code and search tools.",
 });
